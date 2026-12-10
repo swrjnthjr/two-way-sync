@@ -159,19 +159,19 @@ description: "Dependency-ordered implementation tasks for Salesforce CRM and Int
 
 ### Tests for User Story 5
 
-- [ ] T049 [P] [US5] Write unit tests for `GlobalRateLimiter` (`<= 100 req/s` under concurrent callers & retries) and `CircuitBreaker` (`OPEN`/`HALF_OPEN`/`CLOSED` transitions) in `tests/unit/rate-limiter-circuit-breaker.test.ts`
-- [ ] T050 [P] [US5] Write integration tests for restart durability (`AC-09`), outage recovery (`AC-10`), `<= 100 req/s` compliance under burst + retries (`AC-11`), dead-letter isolation/replay, and modified-since reconciliation in `tests/integration/us5-resilience-ratelimit-reconcile.test.ts`
+- [X] T049 [P] [US5] Write unit tests for `GlobalRateLimiter` (`<= 100 req/s` under concurrent callers & retries) and `CircuitBreaker` (`OPEN`/`HALF_OPEN`/`CLOSED` transitions) in `tests/unit/rate-limiter-circuit-breaker.test.ts`
+- [X] T050 [P] [US5] Write integration tests for restart durability (`AC-09`), outage recovery (`AC-10`), `<= 100 req/s` compliance under burst + retries (`AC-11`), dead-letter isolation/replay, and modified-since reconciliation in `tests/integration/us5-resilience-ratelimit-reconcile.test.ts`
 
 ### Implementation for User Story 5
 
-- [ ] T051 [P] [US5] Implement shared `GlobalRateLimiter` enforcing `SALESFORCE_RATE_LIMIT_RPS` (`<= 100 req/s` across outbound writes, retries, parent lookups, convergence, and reconciliation) in `src/integrations/salesforce/rate-limiter.ts`
-- [ ] T052 [P] [US5] Implement `CircuitBreaker` for outage detection and bounded recovery probing (`src/integrations/salesforce/circuit-breaker.ts`) and wrap `SalesforceHttpClient` in `src/integrations/salesforce/salesforce-http.client.ts`
-- [ ] T053 [US5] Implement atomic `FOR UPDATE SKIP LOCKED` batch job claiming, expired-lease recovery (`locked_until`), pending-job field coalescing, exponential backoff (`retry_scheduled`), and permanent failure isolation (`dead_letter`) citing `data-model.md` `sync_outbound_jobs.attempt_count`, `sync_outbound_jobs.max_attempts`, `sync_outbound_jobs.next_attempt_at`, `sync_outbound_jobs.locked_until`, `sync_outbound_jobs.locked_by`, `sync_outbound_jobs.last_error_code`, and `sync_outbound_jobs.last_error_message` in `src/models/outbound-job.model.ts`
-- [ ] T054 [US5] Upgrade `OutboundDispatchService` (`src/services/outbound-dispatch.service.ts`) and `OutboundWorker` (`src/workers/outbound.worker.ts`) with `CircuitBreaker`, `RateLimitError`/`Retry-After` handling, priority draining (live edits prioritized over backlog), and graceful SIGTERM/SIGINT drain
-- [ ] T055 [P] [US5] Implement `CheckpointModel` citing `data-model.md` `sync_checkpoints.entity_type`, `sync_checkpoints.last_reconciled_modstamp`, `sync_checkpoints.last_run_at`, `sync_checkpoints.last_run_status`, and `sync_checkpoints.records_scanned` in `src/models/checkpoint.model.ts`
-- [ ] T056 [US5] Implement `ReconciliationService` (`src/services/reconciliation.service.ts`) and `ReconciliationWorker` (`src/workers/reconciliation.worker.ts`) executing paginated modified-since queries through `InboundSyncService` with graceful `unsupported` fallback (`FR-015`), wiring into `src/server.ts`
-- [ ] T057 [P] [US5] Implement `JobAdminService` (`src/services/job-admin.service.ts`), `JobController` (`src/controllers/job.controller.ts`), and `job.routes.ts` (`GET /api/v1/jobs/dead-letter`, `POST /api/v1/jobs/dead-letter/:jobId/replay`) per `contracts/openapi.yaml`
-- [ ] T058 [P] [US5] Implement `ReconciliationController` (`src/controllers/reconciliation.controller.ts`), `reconciliation.routes.ts` (`POST /api/v1/reconciliation/trigger`), `HealthController` (`src/controllers/health.controller.ts`), and `health.routes.ts` (`GET /health`, `GET /metrics/sync`) per `contracts/openapi.yaml`, mounting all routers in `src/routes/index.ts`
+- [X] T051 [P] [US5] Implement shared `GlobalRateLimiter` enforcing `SALESFORCE_RATE_LIMIT_RPS` (`<= 100 req/s` across outbound writes, retries, parent lookups, convergence, and reconciliation) in `src/integrations/salesforce/rate-limiter.ts`
+- [X] T052 [P] [US5] Implement `CircuitBreaker` for outage detection and bounded recovery probing (`src/integrations/salesforce/circuit-breaker.ts`) and wrap `SalesforceHttpClient` in `src/integrations/salesforce/salesforce-http.client.ts`
+- [X] T053 [US5] Implement atomic `FOR UPDATE SKIP LOCKED` batch job claiming, expired-lease recovery (`locked_until`), pending-job field coalescing, exponential backoff (`retry_scheduled`), and permanent failure isolation (`dead_letter`) citing `data-model.md` `sync_outbound_jobs.attempt_count`, `sync_outbound_jobs.max_attempts`, `sync_outbound_jobs.next_attempt_at`, `sync_outbound_jobs.locked_until`, `sync_outbound_jobs.locked_by`, `sync_outbound_jobs.last_error_code`, and `sync_outbound_jobs.last_error_message` in `src/models/outbound-job.model.ts`
+- [X] T054 [US5] Upgrade `OutboundDispatchService` (`src/services/outbound-dispatch.service.ts`) and `OutboundWorker` (`src/workers/outbound.worker.ts`) with `CircuitBreaker`, `RateLimitError`/`Retry-After` handling, priority draining (live edits prioritized over backlog), and graceful SIGTERM/SIGINT drain
+- [X] T055 [P] [US5] Implement `CheckpointModel` citing `data-model.md` `sync_checkpoints.entity_type`, `sync_checkpoints.last_reconciled_modstamp`, `sync_checkpoints.last_run_at`, `sync_checkpoints.last_run_status`, and `sync_checkpoints.records_scanned` in `src/models/checkpoint.model.ts`
+- [X] T056 [US5] Implement `ReconciliationService` (`src/services/reconciliation.service.ts`) and `ReconciliationWorker` (`src/workers/reconciliation.worker.ts`) executing paginated modified-since queries through `InboundSyncService` with graceful `unsupported` fallback (`FR-015`), wiring into `src/server.ts`
+- [X] T057 [P] [US5] Implement `JobAdminService` (`src/services/job-admin.service.ts`), `JobController` (`src/controllers/job.controller.ts`), and `job.routes.ts` (`GET /api/v1/jobs/dead-letter`, `POST /api/v1/jobs/dead-letter/:jobId/replay`) per `contracts/openapi.yaml`
+- [X] T058 [P] [US5] Implement `ReconciliationController` (`src/controllers/reconciliation.controller.ts`), `reconciliation.routes.ts` (`POST /api/v1/reconciliation/trigger`), `HealthController` (`src/controllers/health.controller.ts`), and `health.routes.ts` (`GET /health`, `GET /metrics/sync`) per `contracts/openapi.yaml`, mounting all routers in `src/routes/index.ts`
 
 **Checkpoint**: Service survives restarts and prolonged outages, enforces `<= 100 req/s` globally, recovers missed webhooks, and exposes dead-letter and health endpoints.
 
@@ -181,9 +181,9 @@ description: "Dependency-ordered implementation tasks for Salesforce CRM and Int
 
 **Purpose**: Final verification across type safety, security, performance/indexing, documentation, and quickstart validation.
 
-- [ ] T059 [P] Add README setup, environment variable, architecture, and migration documentation aligned with `quickstart.md` in `README.md`
-- [ ] T060 [P] Audit all Zod schemas, error responses, and logger calls to verify zero `any` usage, zero leaked secrets, and constant-time HMAC signature checks across `src/`
-- [ ] T061 Run `npm run typecheck`, `npx drizzle-kit migrate`, and full `npm test` (`node --test`) suite verifying all scenarios in `specs/001-salesforce-portal-sync/quickstart.md`
+- [X] T059 [P] Add README setup, environment variable, architecture, and migration documentation aligned with `quickstart.md` in `README.md`
+- [X] T060 [P] Audit all Zod schemas, error responses, and logger calls to verify zero `any` usage, zero leaked secrets, and constant-time HMAC signature checks across `src/`
+- [ ] T061 Run `npm run typecheck`, `npx drizzle-kit migrate`, and full `npm test` (`node --test`) suite verifying all scenarios in `specs/001-salesforce-portal-sync/quickstart.md` *(pending user `DATABASE_URL` setup in `.env`)*
 
 ---
 

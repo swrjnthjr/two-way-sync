@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Logger } from '../config/logger';
 import type { Database } from '../db/client';
+import type { CircuitBreaker } from '../integrations/salesforce/circuit-breaker';
 import type { OutboundJobModel } from '../models/outbound-job.model';
 import type { OutboundDispatchService } from '../services/outbound-dispatch.service';
 
@@ -9,6 +10,8 @@ export interface OutboundWorkerOptions {
   logger: Logger;
   outboundJobModel: OutboundJobModel;
   dispatchService: OutboundDispatchService;
+  circuitBreaker: CircuitBreaker;
+  onOutageRecovered?: () => void;
   pollIntervalMs: number;
   batchSize: number;
   leaseMs: number;
@@ -58,10 +61,16 @@ export class OutboundWorker {
 
   public async tick(): Promise<number> {
     try {
+      const stateBefore = this.opts.circuitBreaker.getState();
+      if (stateBefore === 'OPEN') {
+        return 0;
+      }
+
+      const claimLimit = stateBefore === 'HALF_OPEN' ? 1 : this.opts.batchSize;
       const jobs = await this.opts.outboundJobModel.claimBatch(
         this.opts.db,
         this.workerId,
-        this.opts.batchSize,
+        claimLimit,
         this.opts.leaseMs,
       );
       if (jobs.length === 0) {
@@ -69,6 +78,11 @@ export class OutboundWorker {
       }
 
       await Promise.all(jobs.map((job) => this.opts.dispatchService.dispatchJob(job)));
+
+      if (stateBefore === 'HALF_OPEN' && this.opts.circuitBreaker.getState() === 'CLOSED') {
+        this.opts.logger.info('Salesforce circuit recovered; triggering post-outage reconciliation');
+        this.opts.onOutageRecovered?.();
+      }
       return jobs.length;
     } catch (error) {
       this.opts.logger.error('Outbound worker cycle error', {
