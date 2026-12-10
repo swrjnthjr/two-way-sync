@@ -1,0 +1,301 @@
+openapi: 3.1.0
+info:
+  title: Salesforce-Portal Two-Way Synchronization Service API
+  version: 1.0.0
+  description: >
+    HTTP contracts for inbound Salesforce webhooks, Portal change-event ingestion,
+    audit history queries, dead-letter job recovery, reconciliation triggers, and health metrics.
+paths:
+  /health:
+    get:
+      summary: Service and database health check
+      responses:
+        "200":
+          description: Service is healthy
+        "503":
+          description: Service or PostgreSQL dependency is unavailable
+
+  /metrics/sync:
+    get:
+      summary: Operational sync telemetry (queue depth, circuit breaker state, rate limiter usage)
+      responses:
+        "200":
+          description: Sync runtime metrics
+
+  /api/v1/webhooks/salesforce:
+    post:
+      summary: Receive inbound Customer or Contact webhook from Salesforce CRM
+      description: >
+        Verifies HMAC-SHA256 webhook signature (`X-Salesforce-Signature`), validates payload via Zod,
+        enforces idempotency on `(source_system, eventId)`, suppresses echo loops (`lastModifiedById`),
+        applies field-level diffing and LWW conflict resolution, and updates Portal + audit logs atomically.
+      parameters:
+        - name: X-Salesforce-Signature
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SalesforceWebhookPayload"
+      responses:
+        "200":
+          description: Event processed, ignored (duplicate/echo/stale), or deferred cleanly
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookResult"
+        "400":
+          description: Payload validation failure
+        "401":
+          description: Invalid or missing webhook signature
+
+  /api/v1/portal/events:
+    post:
+      summary: Ingest an asynchronous Portal Customer or Contact create/update/soft-delete event
+      description: >
+        Validates the Portal change event, updates `sync_record_states` with LWW/ordering guards,
+        appends immutable `sync_audit_logs`, and durably enqueues an outbound Salesforce job.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PortalChangeEvent"
+      responses:
+        "202":
+          description: Change accepted and outbound sync job durably persisted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalIngestResult"
+        "400":
+          description: Validation error (e.g., missing required fields or invalid Customer reference)
+
+  /api/v1/audit/{entityType}/{portalId}:
+    get:
+      summary: Retrieve immutable field-level audit history for a Customer or Contact
+      parameters:
+        - name: entityType
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [customer, contact]
+        - name: portalId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 50
+            maximum: 200
+      responses:
+        "200":
+          description: Ordered list of immutable audit entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AuditHistoryEntry"
+
+  /api/v1/jobs/dead-letter:
+    get:
+      summary: List outbound jobs that failed permanently and require operator inspection
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 50
+      responses:
+        "200":
+          description: List of dead-letter outbound jobs
+
+  /api/v1/jobs/dead-letter/{jobId}/replay:
+    post:
+      summary: Re-enqueue a dead-letter outbound job back to pending state for retry
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: Job reset to pending
+        "404":
+          description: Dead-letter job not found
+
+  /api/v1/reconciliation/trigger:
+    post:
+      summary: Trigger a modified-since reconciliation pass against Salesforce CRM
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                entityType:
+                  type: string
+                  enum: [customer, contact]
+                since:
+                  type: string
+                  format: date-time
+      responses:
+        "202":
+          description: Reconciliation pass started or completed
+
+components:
+  schemas:
+    SalesforceWebhookPayload:
+      type: object
+      required:
+        - eventId
+        - entityType
+        - salesforceId
+        - systemModstamp
+        - lastModifiedById
+        - operation
+        - record
+      properties:
+        eventId:
+          type: string
+        entityType:
+          type: string
+          enum: [customer, contact]
+        salesforceId:
+          type: string
+        systemModstamp:
+          type: string
+          format: date-time
+        lastModifiedById:
+          type: string
+        operation:
+          type: string
+          enum: [create, update, delete]
+        record:
+          type: object
+          description: Full or partial record snapshot; omitted fields are ignored during field-level diffing.
+          additionalProperties: true
+
+    WebhookResult:
+      type: object
+      required: [status, eventId]
+      properties:
+        status:
+          type: string
+          enum: [processed, duplicate, ignored_echo, ignored_stale, deferred]
+        eventId:
+          type: string
+        portalId:
+          type: string
+          format: uuid
+          nullable: true
+
+    PortalChangeEvent:
+      type: object
+      required:
+        - entityType
+        - portalId
+        - operation
+        - actorId
+        - changeTimestamp
+        - portalSeq
+        - fields
+      properties:
+        entityType:
+          type: string
+          enum: [customer, contact]
+        portalId:
+          type: string
+          format: uuid
+        operation:
+          type: string
+          enum: [create, update, delete]
+        actorId:
+          type: string
+        changeTimestamp:
+          type: string
+          format: date-time
+        portalSeq:
+          type: integer
+          format: int64
+        correlationId:
+          type: string
+        fields:
+          type: object
+          additionalProperties: true
+
+    PortalIngestResult:
+      type: object
+      required: [jobId, correlationId, status]
+      properties:
+        jobId:
+          type: integer
+          format: int64
+        correlationId:
+          type: string
+        status:
+          type: string
+          enum: [enqueued, coalesced, superseded_by_newer]
+
+    AuditHistoryEntry:
+      type: object
+      required:
+        - id
+        - entityType
+        - portalId
+        - fieldName
+        - outcome
+        - actor
+        - sourceSystem
+        - changeTimestamp
+      properties:
+        id:
+          type: integer
+          format: int64
+        entityType:
+          type: string
+          enum: [customer, contact]
+        portalId:
+          type: string
+          format: uuid
+        salesforceId:
+          type: string
+          nullable: true
+        fieldName:
+          type: string
+        oldValue:
+          nullable: true
+        newValue:
+          nullable: true
+        outcome:
+          type: string
+          enum: [accepted, conflict_won, conflict_lost_superseded]
+        actor:
+          type: string
+        sourceSystem:
+          type: string
+          enum: [salesforce, portal, sync_convergence]
+        changeTimestamp:
+          type: string
+          format: date-time
+        eventId:
+          type: string
+          nullable: true
+        correlationId:
+          type: string
+          nullable: true
