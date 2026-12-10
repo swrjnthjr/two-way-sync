@@ -231,10 +231,12 @@ export function createSyncApplication(
         reconciliationWorker.stop(),
       ]);
       if (httpServer) {
-        await new Promise<void>((resolve, reject) => {
-          httpServer?.close((err) => (err ? reject(err) : resolve()));
-        });
+        const srv = httpServer;
         httpServer = null;
+        await new Promise<void>((resolve, reject) => {
+          srv.close((err) => (err ? reject(err) : resolve()));
+          srv.closeAllConnections?.();
+        });
       }
       await dbHandle.close();
     },

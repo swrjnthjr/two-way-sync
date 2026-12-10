@@ -250,6 +250,15 @@ export class InboundSyncService {
       payload.entityType,
       payload.salesforceId,
     );
+
+    if (!existingMapping && payload.lastModifiedById === this.deps.integrationUserId) {
+      return {
+        status: 'ignored_echo',
+        eventId: payload.eventId,
+        portalId: null,
+      };
+    }
+
     const portalId = existingMapping?.portalId ?? randomUUID();
 
     const mappedFields = { ...normalized };

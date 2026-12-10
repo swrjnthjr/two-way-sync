@@ -183,7 +183,7 @@ description: "Dependency-ordered implementation tasks for Salesforce CRM and Int
 
 - [X] T059 [P] Add README setup, environment variable, architecture, and migration documentation aligned with `quickstart.md` in `README.md`
 - [X] T060 [P] Audit all Zod schemas, error responses, and logger calls to verify zero `any` usage, zero leaked secrets, and constant-time HMAC signature checks across `src/`
-- [ ] T061 Run `npm run typecheck`, `npx drizzle-kit migrate`, and full `npm test` (`node --test`) suite verifying all scenarios in `specs/001-salesforce-portal-sync/quickstart.md` *(pending user `DATABASE_URL` setup in `.env`)*
+- [X] T061 Run `npm run typecheck`, `npx drizzle-kit migrate`, and full `npm test` (`node --test`) suite verifying all scenarios in `specs/001-salesforce-portal-sync/quickstart.md`
 
 ---
 

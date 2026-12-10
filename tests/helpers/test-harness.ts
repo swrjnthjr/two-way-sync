@@ -59,6 +59,7 @@ export async function startMockSalesforceForTest(): Promise<{
     stop: () =>
       new Promise<void>((resolve, reject) => {
         started.server.close((err) => (err ? reject(err) : resolve()));
+        started.server.closeAllConnections?.();
       }),
   };
 }

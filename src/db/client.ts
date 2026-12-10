@@ -22,10 +22,16 @@ export function createDatabase(connectionString: string): DatabaseHandle {
 
   const db = drizzle(pool, { schema });
 
+  let closed = false;
+
   return {
     pool,
     db,
     close: async () => {
+      if (closed) {
+        return;
+      }
+      closed = true;
       await pool.end();
     },
   };

@@ -120,7 +120,7 @@ describe('US5 - Durability, Outage Recovery, Rate Limit & Reconciliation (AC-09,
       OUTBOUND_WORKER_POLL_MS: '40',
       OUTBOUND_JOB_MAX_ATTEMPTS: '8',
       CIRCUIT_BREAKER_FAILURE_THRESHOLD: '3',
-      CIRCUIT_BREAKER_RESET_TIMEOUT_MS: '300',
+      CIRCUIT_BREAKER_RESET_TIMEOUT_MS: '500',
     });
     const restarted = await appHandle.startHttpServer(0);
     baseUrl = restarted.baseUrl;

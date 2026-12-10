@@ -33,17 +33,19 @@ async function waitFor(condition: () => Promise<boolean>, timeoutMs = 5000): Pro
 describe('US2 - Field-Level Merging & LWW Conflicts (AC-03, AC-04)', { skip: !hasDatabase }, () => {
   let appHandle: SyncApplication;
   let baseUrl: string;
+  let mockSfBaseUrl: string;
   let mockSf: MockSalesforceAppHandle;
   let mockSfStop: () => Promise<void>;
 
   before(async () => {
     const startedMock = await startMockSalesforceForTest();
     mockSf = startedMock.mock;
+    mockSfBaseUrl = startedMock.baseUrl;
     mockSfStop = startedMock.stop;
 
     appHandle = createSyncApplication({
       PORT: '0',
-      SALESFORCE_BASE_URL: startedMock.baseUrl,
+      SALESFORCE_BASE_URL: mockSfBaseUrl,
       SALESFORCE_WEBHOOK_SECRET: DEFAULT_TEST_WEBHOOK_SECRET,
       SALESFORCE_INTEGRATION_USER_ID: DEFAULT_TEST_INTEGRATION_USER_ID,
       INTERNAL_API_KEY: DEFAULT_TEST_INTERNAL_API_KEY,
@@ -114,20 +116,24 @@ describe('US2 - Field-Level Merging & LWW Conflicts (AC-03, AC-04)', { skip: !ha
       .where(eq(syncIdMappings.portalId, portalId));
     assert.ok(mapping);
 
-    // Concurrent: Salesforce updates Name; Portal updates Status
-    await postSignedWebhook({
-      eventId: 'evt-diff-name-1',
-      entityType: 'customer',
-      salesforceId: mapping.salesforceId,
-      systemModstamp: '2026-12-10T10:01:00.000Z',
-      lastModifiedById: DEFAULT_TEST_SF_HUMAN_USER_ID,
-      operation: 'update',
-      record: {
-        Name: 'SF Updated Name',
-        Status: 'Active',
-        OwnerId: DEFAULT_TEST_SF_HUMAN_USER_ID,
+    // Concurrent: Salesforce updates Name (emitting webhook); Portal updates Status
+    const sfPatchRes = await fetch(`${mockSfBaseUrl}/sobjects/Account/${mapping.salesforceId}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Salesforce-Actor-Id': DEFAULT_TEST_SF_HUMAN_USER_ID,
       },
+      body: JSON.stringify({
+        Name: 'SF Updated Name',
+        _systemModstamp: '2026-12-10T10:01:00.000Z',
+      }),
     });
+    assert.equal(sfPatchRes.status, 200);
+
+    await appHandle.dbHandle.db
+      .update(customers)
+      .set({ status: 'Inactive' })
+      .where(eq(customers.id, portalId));
 
     await fetch(`${baseUrl}/api/v1/portal/events`, {
       method: 'POST',
@@ -150,7 +156,11 @@ describe('US2 - Field-Level Merging & LWW Conflicts (AC-03, AC-04)', { skip: !ha
 
     await waitFor(async () => {
       const sf = mockSf.store.getCustomer(mapping.salesforceId);
-      return sf?.Status === 'Inactive';
+      const [cust] = await appHandle.dbHandle.db
+        .select()
+        .from(customers)
+        .where(eq(customers.id, portalId));
+      return sf?.Status === 'Inactive' && cust?.name === 'SF Updated Name';
     });
 
     const [portalCust] = await appHandle.dbHandle.db
@@ -161,6 +171,7 @@ describe('US2 - Field-Level Merging & LWW Conflicts (AC-03, AC-04)', { skip: !ha
 
     assert.equal(portalCust?.name, 'SF Updated Name');
     assert.equal(portalCust?.status, 'Inactive');
+    assert.equal(sfCust?.Name, 'SF Updated Name');
     assert.equal(sfCust?.Status, 'Inactive');
   });
 

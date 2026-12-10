@@ -221,6 +221,7 @@ export class OutboundDispatchService {
       attemptCount: nextAttempt,
       nextAttemptAt: nextAttemptAt.toISOString(),
       code,
+      message,
     });
 
     await this.deps.outboundJobModel.scheduleRetry(
