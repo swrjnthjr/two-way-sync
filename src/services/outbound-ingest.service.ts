@@ -1,12 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import type { Database } from '../db/client';
 import type { ChangedFieldsMap, FieldStatesMap } from '../db/schema/index';
+import type { AppendAuditEntryInput, AuditLogModel } from '../models/audit-log.model';
 import type { IdMappingModel } from '../models/id-mapping.model';
 import type { OutboundJobModel } from '../models/outbound-job.model';
 import type { RecordStateModel } from '../models/record-state.model';
 import type { UserMappingModel } from '../models/user-mapping.model';
 import { ValidationError } from '../shared/errors';
 import { normalizePortalEventFields, type PortalChangeEvent } from '../shared/schemas';
+import type { ConflictResolutionService } from './conflict-resolution.service';
+import type { FieldDiffService } from './field-diff.service';
 
 export interface PortalIngestResult {
   jobId: number;
@@ -20,6 +23,9 @@ export interface OutboundIngestDeps {
   userMappingModel: UserMappingModel;
   recordStateModel: RecordStateModel;
   outboundJobModel: OutboundJobModel;
+  auditLogModel: AuditLogModel;
+  fieldDiffService: FieldDiffService;
+  conflictResolutionService: ConflictResolutionService;
   maxAttempts: number;
 }
 
@@ -66,28 +72,78 @@ export class OutboundIngestService {
         event.entityType,
         event.portalId,
       );
-      const prevState = await this.deps.recordStateModel.findByPortalId(
+      const prevState = await this.deps.recordStateModel.findForUpdate(
         tx,
         event.entityType,
         event.portalId,
       );
 
-      const nextFieldStates: FieldStatesMap = { ...(prevState?.fieldStates ?? {}) };
-      const changedFields: ChangedFieldsMap = {};
-
-      for (const [field, value] of Object.entries(normalized)) {
-        nextFieldStates[field] = {
-          value,
-          lastModifiedAt: event.changeTimestamp,
-          sourceSystem: 'portal',
-          actorId: event.actorId,
-        };
-        changedFields[field] = {
-          value,
-          modifiedAt: event.changeTimestamp,
-          actorId: event.actorId,
+      if (prevState && event.portalSeq <= prevState.lastPortalSeq) {
+        return {
+          jobId: 0,
+          correlationId,
+          status: 'superseded_by_newer',
         };
       }
+
+      const diffs = this.deps.fieldDiffService.diffFields(prevState?.fieldStates, normalized);
+      const nextFieldStates: FieldStatesMap = { ...(prevState?.fieldStates ?? {}) };
+      const changedFields: ChangedFieldsMap = {};
+      const auditEntries: AppendAuditEntryInput[] = [];
+      const sfId = existingMapping?.salesforceId ?? prevState?.salesforceId ?? null;
+      const changeTs = new Date(event.changeTimestamp);
+
+      for (const diff of diffs) {
+        const existingEntry = prevState?.fieldStates[diff.field];
+        const decision = this.deps.conflictResolutionService.resolveField(
+          existingEntry,
+          event.changeTimestamp,
+          'portal',
+        );
+
+        if (decision.action === 'accept') {
+          nextFieldStates[diff.field] = {
+            value: diff.newValue,
+            lastModifiedAt: event.changeTimestamp,
+            sourceSystem: 'portal',
+            actorId: event.actorId,
+          };
+          changedFields[diff.field] = {
+            value: diff.newValue,
+            modifiedAt: event.changeTimestamp,
+            actorId: event.actorId,
+          };
+          auditEntries.push({
+            entityType: event.entityType,
+            portalId: event.portalId,
+            salesforceId: sfId,
+            fieldName: diff.field,
+            oldValue: diff.oldValue,
+            newValue: diff.newValue,
+            outcome: decision.outcome,
+            actor: event.actorId,
+            sourceSystem: 'portal',
+            changeTimestamp: changeTs,
+            correlationId,
+          });
+        } else if (decision.action === 'keep_existing') {
+          auditEntries.push({
+            entityType: event.entityType,
+            portalId: event.portalId,
+            salesforceId: sfId,
+            fieldName: diff.field,
+            oldValue: diff.oldValue,
+            newValue: diff.newValue,
+            outcome: 'conflict_lost_superseded',
+            actor: event.actorId,
+            sourceSystem: 'portal',
+            changeTimestamp: changeTs,
+            correlationId,
+          });
+        }
+      }
+
+      await this.deps.auditLogModel.appendEntries(tx, auditEntries);
 
       await this.deps.recordStateModel.upsertRecordState(tx, {
         entityType: event.entityType,
@@ -97,6 +153,14 @@ export class OutboundIngestService {
         lastSfModstamp: prevState?.lastSfModstamp ?? null,
         lastPortalSeq: Math.max(prevState?.lastPortalSeq ?? 0, event.portalSeq),
       });
+
+      if (Object.keys(changedFields).length === 0) {
+        return {
+          jobId: 0,
+          correlationId,
+          status: 'superseded_by_newer',
+        };
+      }
 
       const operation = existingMapping ? 'update' : 'create';
       const { job, coalesced } = await this.deps.outboundJobModel.enqueueOrCoalesce(tx, {

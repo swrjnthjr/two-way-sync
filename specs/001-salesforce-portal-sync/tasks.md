@@ -94,16 +94,16 @@ description: "Dependency-ordered implementation tasks for Salesforce CRM and Int
 
 ### Tests for User Story 2
 
-- [ ] T032 [P] [US2] Write unit tests for field-level diffing (full snapshot vs. omitted fields vs. explicit `null` clearing on `contacts.phone`, `contacts.email`, `contacts.city`) in `tests/unit/field-diff.service.test.ts`
-- [ ] T033 [P] [US2] Write unit tests for LWW conflict resolution (Portal newer, Salesforce newer, exact timestamp tie -> Salesforce wins) in `tests/unit/conflict-resolution.service.test.ts`
-- [ ] T034 [US2] Write integration test for concurrent different-field survival (`AC-03`) and same-field LWW convergence (`AC-04`) across PostgreSQL and Mock Salesforce in `tests/integration/us2-concurrency-conflicts.test.ts`
+- [X] T032 [P] [US2] Write unit tests for field-level diffing (full snapshot vs. omitted fields vs. explicit `null` clearing on `contacts.phone`, `contacts.email`, `contacts.city`) in `tests/unit/field-diff.service.test.ts`
+- [X] T033 [P] [US2] Write unit tests for LWW conflict resolution (Portal newer, Salesforce newer, exact timestamp tie -> Salesforce wins) in `tests/unit/conflict-resolution.service.test.ts`
+- [X] T034 [US2] Write integration test for concurrent different-field survival (`AC-03`) and same-field LWW convergence (`AC-04`) across PostgreSQL and Mock Salesforce in `tests/integration/us2-concurrency-conflicts.test.ts`
 
 ### Implementation for User Story 2
 
-- [ ] T035 [P] [US2] Implement `FieldDiffService` comparing incoming record snapshots/partial payloads against `sync_record_states.field_states` (ignoring omitted keys, preserving explicit `null` clears on nullable fields) citing `data-model.md` `sync_record_states.field_states` in `src/services/field-diff.service.ts`
-- [ ] T036 [P] [US2] Implement `ConflictResolutionService` evaluating LWW by source timestamp with Salesforce tie-breaker (`FR-006`) in `src/services/conflict-resolution.service.ts`
-- [ ] T037 [US2] Add justified `SELECT ... FOR UPDATE` row locking on `sync_record_states` in `src/models/record-state.model.ts` to serialize concurrent inbound/outbound state transitions
-- [ ] T038 [US2] Integrate `FieldDiffService`, `ConflictResolutionService`, and `convergence_writeback` outbound job enqueuing (citing `data-model.md` `sync_outbound_jobs.operation` and `sync_outbound_jobs.priority`) into `src/services/inbound-sync.service.ts` and `src/services/outbound-ingest.service.ts`
+- [X] T035 [P] [US2] Implement `FieldDiffService` comparing incoming record snapshots/partial payloads against `sync_record_states.field_states` (ignoring omitted keys, preserving explicit `null` clears on nullable fields) citing `data-model.md` `sync_record_states.field_states` in `src/services/field-diff.service.ts`
+- [X] T036 [P] [US2] Implement `ConflictResolutionService` evaluating LWW by source timestamp with Salesforce tie-breaker (`FR-006`) in `src/services/conflict-resolution.service.ts`
+- [X] T037 [US2] Add justified `SELECT ... FOR UPDATE` row locking on `sync_record_states` in `src/models/record-state.model.ts` to serialize concurrent inbound/outbound state transitions
+- [X] T038 [US2] Integrate `FieldDiffService`, `ConflictResolutionService`, and `convergence_writeback` outbound job enqueuing (citing `data-model.md` `sync_outbound_jobs.operation` and `sync_outbound_jobs.priority`) into `src/services/inbound-sync.service.ts` and `src/services/outbound-ingest.service.ts`
 
 **Checkpoint**: Different-field concurrent edits merge cleanly and same-field conflicts converge deterministically across both systems.
 
@@ -117,15 +117,15 @@ description: "Dependency-ordered implementation tasks for Salesforce CRM and Int
 
 ### Tests for User Story 3
 
-- [ ] T039 [P] [US3] Write unit tests for echo suppression (`LastModifiedById` + field diff) and per-field `SystemModstamp` out-of-order rejection in `tests/unit/inbound-guards.test.ts`
-- [ ] T040 [US3] Write integration tests covering duplicate webhooks (`AC-05`), out-of-order mixed-field arrivals (`AC-06`), echo loop suppression (`AC-07`), and deferred Contact retry after parent Customer arrival in `tests/integration/us3-idempotency-ordering-loops.test.ts`
+- [X] T039 [P] [US3] Write unit tests for echo suppression (`LastModifiedById` + field diff) and per-field `SystemModstamp` out-of-order rejection in `tests/unit/inbound-guards.test.ts`
+- [X] T040 [US3] Write integration tests covering duplicate webhooks (`AC-05`), out-of-order mixed-field arrivals (`AC-06`), echo loop suppression (`AC-07`), and deferred Contact retry after parent Customer arrival in `tests/integration/us3-idempotency-ordering-loops.test.ts`
 
 ### Implementation for User Story 3
 
-- [ ] T041 [P] [US3] Implement `InboundEventModel` (`tryRecordEvent`, `markStatus`, `claimDeferredEvents`) with unique `(source_system, event_id)` enforcement citing `data-model.md` `sync_inbound_events.source_system`, `sync_inbound_events.event_id`, `sync_inbound_events.source_modstamp`, `sync_inbound_events.modified_by_id`, `sync_inbound_events.status`, `sync_inbound_events.attempt_count`, and `sync_inbound_events.next_retry_at` in `src/models/inbound-event.model.ts`
-- [ ] T042 [US3] Enforce transactional idempotency (`FR-008`), per-field `SystemModstamp` freshness checks (`FR-009` citing `data-model.md` `sync_record_states.last_sf_modstamp`), and `LastModifiedById` + field-diff echo suppression (`FR-010`) in `src/services/inbound-sync.service.ts`
-- [ ] T043 [US3] Enforce monotonic `portal_seq` ordering (`FR-002` citing `data-model.md` `sync_record_states.last_portal_seq` and `sync_outbound_jobs.portal_seq`) in `src/services/outbound-ingest.service.ts`
-- [ ] T044 [US3] Implement `DeferredInboundWorker` retrying `deferred` Contact webhooks when parent Customers arrive (`src/workers/deferred-inbound.worker.ts`) and register lifecycle in `src/server.ts`
+- [X] T041 [P] [US3] Implement `InboundEventModel` (`tryRecordEvent`, `markStatus`, `claimDeferredEvents`) with unique `(source_system, event_id)` enforcement citing `data-model.md` `sync_inbound_events.source_system`, `sync_inbound_events.event_id`, `sync_inbound_events.source_modstamp`, `sync_inbound_events.modified_by_id`, `sync_inbound_events.status`, `sync_inbound_events.attempt_count`, and `sync_inbound_events.next_retry_at` in `src/models/inbound-event.model.ts`
+- [X] T042 [US3] Enforce transactional idempotency (`FR-008`), per-field `SystemModstamp` freshness checks (`FR-009` citing `data-model.md` `sync_record_states.last_sf_modstamp`), and `LastModifiedById` + field-diff echo suppression (`FR-010`) in `src/services/inbound-sync.service.ts`
+- [X] T043 [US3] Enforce monotonic `portal_seq` ordering (`FR-002` citing `data-model.md` `sync_record_states.last_portal_seq` and `sync_outbound_jobs.portal_seq`) in `src/services/outbound-ingest.service.ts`
+- [X] T044 [US3] Implement `DeferredInboundWorker` retrying `deferred` Contact webhooks when parent Customers arrive (`src/workers/deferred-inbound.worker.ts`) and register lifecycle in `src/server.ts`
 
 **Checkpoint**: Duplicates, stale webhooks, echo loops, and out-of-order Customer/Contact arrivals are all handled safely.
 
@@ -139,13 +139,13 @@ description: "Dependency-ordered implementation tasks for Salesforce CRM and Int
 
 ### Tests for User Story 4
 
-- [ ] T045 [P] [US4] Write integration test verifying immutable audit trail recording across inbound updates, outbound updates, and LWW conflicts (`AC-08`) and `GET /api/v1/audit/:entityType/:portalId` contract compliance in `tests/integration/us4-audit-history.test.ts`
+- [X] T045 [P] [US4] Write integration test verifying immutable audit trail recording across inbound updates, outbound updates, and LWW conflicts (`AC-08`) and `GET /api/v1/audit/:entityType/:portalId` contract compliance in `tests/integration/us4-audit-history.test.ts`
 
 ### Implementation for User Story 4
 
-- [ ] T046 [P] [US4] Implement append-only `AuditLogModel` (`appendEntries`, `findByEntity`) citing `data-model.md` `sync_audit_logs.entity_type`, `sync_audit_logs.portal_id`, `sync_audit_logs.salesforce_id`, `sync_audit_logs.field_name`, `sync_audit_logs.old_value`, `sync_audit_logs.new_value`, `sync_audit_logs.outcome`, `sync_audit_logs.actor`, `sync_audit_logs.source_system`, `sync_audit_logs.change_timestamp`, `sync_audit_logs.event_id`, `sync_audit_logs.correlation_id`, and `sync_audit_logs.recorded_at` in `src/models/audit-log.model.ts`
-- [ ] T047 [US4] Integrate atomic `AuditLogModel.appendEntries` calls into inbound acceptance/conflict flows (`src/services/inbound-sync.service.ts`) and outbound ingestion (`src/services/outbound-ingest.service.ts`)
-- [ ] T048 [P] [US4] Implement `AuditQueryService` (`src/services/audit-query.service.ts`), `AuditController` (`src/controllers/audit.controller.ts`), and `audit.routes.ts` (`GET /api/v1/audit/:entityType/:portalId`) per `contracts/openapi.yaml`, mounting in `src/routes/index.ts`
+- [X] T046 [P] [US4] Implement append-only `AuditLogModel` (`appendEntries`, `findByEntity`) citing `data-model.md` `sync_audit_logs.entity_type`, `sync_audit_logs.portal_id`, `sync_audit_logs.salesforce_id`, `sync_audit_logs.field_name`, `sync_audit_logs.old_value`, `sync_audit_logs.new_value`, `sync_audit_logs.outcome`, `sync_audit_logs.actor`, `sync_audit_logs.source_system`, `sync_audit_logs.change_timestamp`, `sync_audit_logs.event_id`, `sync_audit_logs.correlation_id`, and `sync_audit_logs.recorded_at` in `src/models/audit-log.model.ts`
+- [X] T047 [US4] Integrate atomic `AuditLogModel.appendEntries` calls into inbound acceptance/conflict flows (`src/services/inbound-sync.service.ts`) and outbound ingestion (`src/services/outbound-ingest.service.ts`)
+- [X] T048 [P] [US4] Implement `AuditQueryService` (`src/services/audit-query.service.ts`), `AuditController` (`src/controllers/audit.controller.ts`), and `audit.routes.ts` (`GET /api/v1/audit/:entityType/:portalId`) per `contracts/openapi.yaml`, mounting in `src/routes/index.ts`
 
 **Checkpoint**: Every field mutation and conflict outcome has a complete, queryable immutable audit log.
 

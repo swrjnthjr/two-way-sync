@@ -3,21 +3,29 @@ import type { Express } from 'express';
 import { createExpressApp } from './app';
 import { type AppEnv, loadEnv } from './config/env';
 import { createLogger, type Logger } from './config/logger';
+import { AuditController } from './controllers/audit.controller';
 import { PortalEventController } from './controllers/portal-event.controller';
 import { WebhookController } from './controllers/webhook.controller';
 import { createDatabase, type DatabaseHandle } from './db/client';
 import { SalesforceHttpClient } from './integrations/salesforce/salesforce-http.client';
+import { AuditLogModel } from './models/audit-log.model';
 import { IdMappingModel } from './models/id-mapping.model';
+import { InboundEventModel } from './models/inbound-event.model';
 import { OutboundJobModel } from './models/outbound-job.model';
 import { PortalModel } from './models/portal.model';
 import { RecordStateModel } from './models/record-state.model';
 import { UserMappingModel } from './models/user-mapping.model';
+import { createAuditRouter } from './routes/audit.routes';
 import { createRootRouter } from './routes/index';
 import { createPortalEventRouter } from './routes/portal-event.routes';
 import { createWebhookRouter } from './routes/webhook.routes';
+import { AuditQueryService } from './services/audit-query.service';
+import { ConflictResolutionService } from './services/conflict-resolution.service';
+import { FieldDiffService } from './services/field-diff.service';
 import { InboundSyncService } from './services/inbound-sync.service';
 import { OutboundDispatchService } from './services/outbound-dispatch.service';
 import { OutboundIngestService } from './services/outbound-ingest.service';
+import { DeferredInboundWorker } from './workers/deferred-inbound.worker';
 import { OutboundWorker } from './workers/outbound.worker';
 
 export interface SyncApplication {
@@ -46,9 +54,14 @@ export function createSyncApplication(
 
   const portalModel = new PortalModel();
   const idMappingModel = new IdMappingModel();
+  const inboundEventModel = new InboundEventModel();
   const userMappingModel = new UserMappingModel();
   const recordStateModel = new RecordStateModel();
   const outboundJobModel = new OutboundJobModel();
+  const auditLogModel = new AuditLogModel();
+
+  const fieldDiffService = new FieldDiffService();
+  const conflictResolutionService = new ConflictResolutionService();
 
   const inboundSyncService = new InboundSyncService({
     db: dbHandle.db,
@@ -57,6 +70,13 @@ export function createSyncApplication(
     idMappingModel,
     userMappingModel,
     recordStateModel,
+    inboundEventModel,
+    outboundJobModel,
+    auditLogModel,
+    fieldDiffService,
+    conflictResolutionService,
+    integrationUserId: env.SALESFORCE_INTEGRATION_USER_ID,
+    maxOutboundAttempts: env.OUTBOUND_JOB_MAX_ATTEMPTS,
   });
 
   const outboundIngestService = new OutboundIngestService({
@@ -65,6 +85,9 @@ export function createSyncApplication(
     userMappingModel,
     recordStateModel,
     outboundJobModel,
+    auditLogModel,
+    fieldDiffService,
+    conflictResolutionService,
     maxAttempts: env.OUTBOUND_JOB_MAX_ATTEMPTS,
   });
 
@@ -88,12 +111,25 @@ export function createSyncApplication(
     leaseMs: env.OUTBOUND_JOB_LEASE_MS,
   });
 
+  const deferredInboundWorker = new DeferredInboundWorker({
+    db: dbHandle.db,
+    logger,
+    inboundEventModel,
+    inboundSyncService,
+    pollIntervalMs: env.DEFERRED_INBOUND_POLL_MS,
+    maxAttempts: env.DEFERRED_INBOUND_MAX_ATTEMPTS,
+  });
+
+  const auditQueryService = new AuditQueryService(dbHandle.db, auditLogModel);
+
   const webhookController = new WebhookController(inboundSyncService);
   const portalEventController = new PortalEventController(outboundIngestService);
+  const auditController = new AuditController(auditQueryService);
 
   const rootRouter = createRootRouter({
     webhookRouter: createWebhookRouter(webhookController, env.SALESFORCE_WEBHOOK_SECRET),
     portalEventRouter: createPortalEventRouter(portalEventController, env.INTERNAL_API_KEY),
+    auditRouter: createAuditRouter(auditController, env.INTERNAL_API_KEY),
   });
   const app = createExpressApp({ logger, rootRouter });
 
@@ -108,6 +144,7 @@ export function createSyncApplication(
     app,
     startWorkers() {
       outboundWorker.start();
+      deferredInboundWorker.start();
     },
     startHttpServer(port = env.PORT) {
       return new Promise((resolve) => {
@@ -123,7 +160,7 @@ export function createSyncApplication(
       });
     },
     async stop() {
-      await outboundWorker.stop();
+      await Promise.all([outboundWorker.stop(), deferredInboundWorker.stop()]);
       if (httpServer) {
         await new Promise<void>((resolve, reject) => {
           httpServer?.close((err) => (err ? reject(err) : resolve()));
