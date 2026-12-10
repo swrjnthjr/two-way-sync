@@ -8,6 +8,16 @@
 
 **Input**: User description: "Build a two-way synchronization system between Salesforce CRM and an internal business portal. Sales teams use Salesforce CRM and finance/customer success teams use an internal portal (PostgreSQL) to create and update Customer and Contact records (~5M total records), maintaining data integrity, field-level concurrency, conflict resolution, audit history, idempotency, out-of-order protection, loop prevention, durable outbound jobs, rate limiting (100 req/s including retries), and recovery from up to 6-hour Salesforce outages."
 
+## Clarifications
+
+### Session 2026-12-10
+
+- Q: Which deterministic conflict-resolution policy should select the winning value when both Salesforce CRM and the Internal Business Portal independently update the same field before synchronization completes? → A: Last-Write-Wins (LWW) using the source change timestamp with a deterministic tie-breaker (Salesforce CRM wins equal timestamps).
+- Q: What payload granularity and timestamp contract should the synchronization service expect from Salesforce CRM webhooks (and mirror in the local mock Salesforce API) to detect changed fields and order events? → A: Source modification timestamp (`SystemModstamp` / `LastModifiedDate`) combined with local field-level diffing against last-synced state (supporting full snapshots and safely ignoring omitted fields).
+- Q: How should the synchronization service distinguish genuine Salesforce user edits from echoed webhooks caused by its own outbound Portal-to-Salesforce updates? → A: Authenticate outbound updates using a dedicated Salesforce integration user (`LastModifiedById`) combined with field-level diffing against last-synced state.
+- Q: What peak portal/CRM edit workload must satisfy the 30-second synchronization SLA, and should outage recovery include modified-since reconciliation queries to recover missed inbound webhooks? → A: Moderate workload (<=20 edits/sec sustained, <=50 edits/sec burst) plus periodic and post-outage modified-since reconciliation queries (supported in the mock Salesforce API, subject to live Salesforce query support).
+- Q: Should Customer and Contact deletions (hard delete or soft deactivation) synchronize between Salesforce CRM and the Internal Business Portal, or are only record creations and updates in scope? → A: Synchronize soft-delete / archive flags bidirectionally in both systems while preserving ID mappings, Contact referential integrity, and immutable audit history; hard physical deletions are out of scope.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Bidirectional Customer and Contact Synchronization (Priority: P1)
@@ -38,7 +48,7 @@ Teams frequently edit records concurrently across both systems. When Salesforce 
 **Acceptance Scenarios**:
 
 1. **Given** Salesforce CRM updates a Customer's `Name` while the Internal Business Portal independently updates the same Customer's `Status`, **When** both synchronization flows complete, **Then** both systems hold the updated `Name` and the updated `Status`.
-2. **Given** Salesforce CRM and the Internal Business Portal independently update the same field on the same record before either update is synchronized, **When** synchronization completes, **Then** the documented conflict-resolution policy deterministically selects the winning value and both systems converge on that exact value.
+2. **Given** Salesforce CRM and the Internal Business Portal independently update the same field on the same record before either update is synchronized, **When** synchronization completes, **Then** Last-Write-Wins (using source change timestamp, with Salesforce CRM winning exact timestamp ties) deterministically selects the winning value and both systems converge on that exact value.
 
 ---
 
@@ -93,13 +103,13 @@ The Internal Business Portal must continue operating smoothly even if the applic
 ### Edge Cases
 
 - **Contact synchronized before parent Customer**: What happens when a Contact creation/update webhook or outbound event references a Customer that has not yet been synchronized into the target system? The system MUST defer or sequence Contact synchronization until its parent Customer exists and is mapped, rather than creating an orphan Contact or silently dropping the Contact.
-- **Partial vs. full update payloads**: What happens when an update alters only one field on a record? Unchanged fields MUST NOT be treated as modified or overwritten by stale defaults.
+- **Partial vs. full update payloads**: What happens when an inbound webhook omits unchanged fields or includes an entire record snapshot? The system MUST diff present fields against the last-synced field state and treat omitted fields as unchanged so unchanged fields are never overwritten by stale defaults.
 - **Duplicate concurrent webhooks**: What happens if two copies of the same webhook arrive simultaneously? Idempotency enforcement MUST ensure only one processes the business change.
 - **Out-of-order mixed-field updates**: What happens when an older webhook updates Field A and Field B, while Field A already has a newer accepted value but Field B does not? Field-level ordering MUST reject the stale update to Field A while allowing the newer/valid update to Field B (if applicable per ordering rules).
 - **Permanent validation failures**: What happens when Salesforce rejects an outbound update for a business validation rule (e.g., invalid email format or restricted status transition)? The job MUST NOT exhaust the 100 req/s budget with futile retries and MUST remain visible and actionable for operator intervention.
 - **Sustained 6-hour outage backlog**: What happens if thousands of edits accumulate during a 6-hour Salesforce outage? Backlog draining MUST respect the 100 req/s cap while still accommodating new live edits.
-- **Missed inbound webhooks during outages**: What happens if Salesforce CRM fails to deliver webhooks during an outage or webhook endpoint downtime? See `FR-015` regarding reconciliation requirements.
-- **Record deletions or deactivations**: What happens if a Customer or Contact is deleted or deactivated in either system? See `FR-003` clarification on deletion/deactivation scope.
+- **Missed inbound webhooks during outages**: What happens if Salesforce CRM fails to deliver webhooks during an outage or webhook endpoint downtime? Periodic and post-outage reconciliation MUST query records modified since the last verified watermark (where supported by the target Salesforce API) and apply missed updates through the same field-level ordering and idempotency rules.
+- **Record deletions or deactivations**: What happens when a Customer or Contact is soft-deleted or archived in either system? The archived/soft-deleted state MUST synchronize bidirectionally without physically deleting records, preserving cross-system ID mappings, Contact-to-Customer links, and immutable audit history. If a Customer is soft-deleted, its associated Contacts remain linked (and retain their own independent archive state unless explicitly updated).
 
 ## Requirements *(mandatory)*
 
@@ -107,19 +117,19 @@ The Internal Business Portal must continue operating smoothly even if the applic
 
 - **FR-001 (Inbound Synchronization)**: System MUST receive, validate, and apply Customer and Contact create and update webhook notifications from Salesforce CRM to the Internal Business Portal, rejecting malformed or invalid payloads before mutating business state.
 - **FR-002 (Outbound Synchronization)**: System MUST asynchronously synchronize Customer and Contact creates and updates made in the Internal Business Portal to Salesforce CRM via its official record API so portal user operations are not blocked by Salesforce API latency or availability.
-- **FR-003 (Record Lifecycle & Deletion Scope)**: System MUST synchronize record creations and updates between both systems; [NEEDS CLARIFICATION: Are record deletions or deactivations also in scope for two-way synchronization, and if so, should they synchronize as status/soft-delete updates or hard deletes with defined handling for associated Contacts?].
+- **FR-003 (Record Lifecycle & Soft-Delete Scope)**: System MUST synchronize Customer and Contact creations, updates, and soft-delete/archive state transitions bidirectionally between both systems while preserving cross-system ID mappings, Contact-to-Customer referential links, and immutable audit history; physical hard deletions are out of scope and MUST NOT be propagated as destructive deletes.
 - **FR-004 (Identifier Mapping & Referential Integrity)**: System MUST maintain a persistent bidirectional identifier mapping between each system's native Customer and Contact IDs, and MUST enforce that every synchronized Contact is associated with a valid, existing Customer in the target system.
-- **FR-005 (Field-Level Change Tracking)**: System MUST track and apply updates at the individual field level so concurrent or independent updates to different fields on the same record do not overwrite one another.
-- **FR-006 (Deterministic Conflict Resolution)**: When the same field on a record is updated independently in both systems prior to synchronization convergence, the system MUST resolve the conflict deterministically, converge both systems onto the selected value, and preserve both changes in audit history according to: [NEEDS CLARIFICATION: Which deterministic conflict-resolution policy should govern concurrent same-field updates — Last-Write-Wins by original change timestamp with a deterministic tie-breaker, field/system-of-record precedence, or holding conflicts for manual review?].
+- **FR-005 (Field-Level Change Tracking)**: System MUST track and apply updates at the individual field level by diffing incoming payloads against the last-synced field state (treating omitted fields as unchanged) so concurrent or independent updates to different fields on the same record do not overwrite one another.
+- **FR-006 (Deterministic Conflict Resolution)**: When the same field on a record is updated independently in both systems prior to synchronization convergence, the system MUST apply Last-Write-Wins (LWW) based on the original source modification timestamp, with Salesforce CRM winning exact timestamp ties, converge both systems onto the winning value (propagating the winning value back to the losing system if needed), and preserve both the winning and superseded changes in immutable audit history.
 - **FR-007 (Immutable Audit History)**: System MUST maintain an immutable audit log for every accepted field change (and competing superseded values during conflicts) recording entity type, entity ID, field name, old value, new value, actor, change timestamp, source system, and event ID or correlation ID where available.
 - **FR-008 (Duplicate Webhook Idempotency)**: System MUST implement idempotent inbound webhook processing so delivering the same webhook event multiple times produces zero duplicate business mutations and zero duplicate outbound synchronization jobs.
-- **FR-009 (Out-of-Order Webhook Protection)**: System MUST determine field-level ordering/version freshness and reject stale field updates so an older event arriving late never overwrites a newer accepted field value.
-- **FR-010 (Synchronization Loop Prevention)**: System MUST distinguish genuine business changes from synchronization-generated updates so reflecting a change from one system into the other never causes an infinite synchronization loop.
+- **FR-009 (Out-of-Order Webhook Protection)**: System MUST determine inbound event freshness per field using the Salesforce source modification timestamp (`SystemModstamp` / `LastModifiedDate`) compared against the field's last accepted change timestamp, rejecting stale field updates so an older event arriving late never overwrites a newer accepted field value.
+- **FR-010 (Synchronization Loop Prevention)**: System MUST authenticate outbound Portal-to-Salesforce writes using a dedicated Salesforce integration user identity (`LastModifiedById`) and pair that actor check with field-level diffing against the last-synced state so echoed webhooks from sync-originated writes never trigger outbound loops while genuine concurrent user edits on other fields are still captured.
 - **FR-011 (Durable Outbound Jobs)**: System MUST persist all accepted outbound synchronization work durably so no pending outbound update is lost across application restarts or crashes.
 - **FR-012 (Retry, Backoff, and Failure Handling)**: System MUST handle network timeouts, Salesforce API failures, rate-limit responses, temporary outages, and permanent validation failures using controlled retry/backoff for transient errors while isolating permanent failures in an observable, operator-recoverable state.
 - **FR-013 (Salesforce API Rate Limiting)**: System MUST enforce a global outbound ceiling of 100 API requests per second to Salesforce CRM across all concurrent outbound jobs and retries.
 - **FR-014 (Outage Recovery & Backlog Draining)**: System MUST tolerate Salesforce CRM outages lasting up to 6 hours by persisting pending outbound updates, resuming automatically upon recovery, and draining the backlog smoothly without exceeding the 100 requests/second limit.
-- **FR-015 (Scale, Peak Workload & Missed-Event Reconciliation)**: System MUST support approximately 5,000,000 Customer and Contact records and [NEEDS CLARIFICATION: What is the expected peak edit rate per second (normal and burst), and is periodic/post-outage reconciliation via Salesforce modified-since queries required to recover changes whose inbound webhooks were missed?].
+- **FR-015 (Scale, Peak Workload & Missed-Event Reconciliation)**: System MUST support approximately 5,000,000 Customer and Contact records, meet the 30-second synchronization latency target under moderate edit workloads (up to 20 edits/sec sustained, 50 edits/sec burst), and run periodic and post-outage modified-since reconciliation queries (counting toward the 100 req/s outbound budget) to recover Salesforce changes whose inbound webhooks were missed (with graceful alerting/degradation if a target Salesforce deployment lacks modified-since query capability).
 
 ### Key Entities *(include if feature involves data)*
 
@@ -128,6 +138,7 @@ The Internal Business Portal must continue operating smoothly even if the applic
   - `Name`: **Required, non-null**. Customer display/legal name.
   - `Status`: **Required, non-null**. Customer lifecycle status (e.g., Active, Inactive).
   - `Owner`: **Required, non-null**. Assigned account owner, mapped consistently between Salesforce CRM and the Internal Business Portal.
+  - `Archive / Soft-Delete State`: **Required, non-null** (default active/not deleted). Synchronized soft-deletion flag preserving record history and Contact references.
 - **Contact**: Individual person associated with a Customer, managed across both systems.
   - `ID`: **Required, immutable**. Native identifier in each system linked via a canonical Cross-System ID Mapping.
   - `Full Name`: **Required, non-null**. Contact's full name.
@@ -136,6 +147,7 @@ The Internal Business Portal must continue operating smoothly even if the applic
   - `City`: **Optional, nullable**. Contact city.
   - `Owner`: **Required, non-null**. Assigned contact owner, mapped consistently across both systems.
   - `Associated Customer`: **Required, non-null**. Reference to a valid existing `Customer` record (`Customer ID` resolved through the Cross-System ID Mapping).
+  - `Archive / Soft-Delete State`: **Required, non-null** (default active/not deleted). Synchronized soft-deletion flag preserving record history and ID mapping.
 - **Cross-System ID Mapping**: Persistent 1:1 association linking each Customer or Contact's Internal Business Portal identifier with its Salesforce CRM identifier, ensuring reliable correlation without identifier collisions.
 - **Field Version State**: Per-record, per-field metadata tracking the latest accepted change timestamp/version and source origin to enable field-level updates, out-of-order rejection, and conflict detection.
 - **Audit History Entry**: Immutable record capturing `entity_type`, `entity_id`, `field_name`, `old_value`, `new_value`, `actor`, `change_timestamp`, `source_system`, and `event_id` / `correlation_id`.
@@ -145,7 +157,7 @@ The Internal Business Portal must continue operating smoothly even if the applic
 
 ### Measurable Outcomes
 
-- **SC-001 (Sync Latency)**: When both systems are operational and within documented workload assumptions, accepted Customer and Contact changes in either system become visible in the other system within 30 seconds.
+- **SC-001 (Sync Latency)**: When both systems are operational and operating within the documented workload bounds (<=20 edits/sec sustained, <=50 edits/sec burst), accepted Customer and Contact changes in either system become visible in the other system within 30 seconds.
 - **SC-002 (Dataset Scale)**: Synchronization, audit history recording, and identifier mapping maintain target latency and integrity across approximately 5,000,000 Customer and Contact records.
 - **SC-003 (Field Preservation)**: 100% of independent concurrent updates to different fields on the same record survive synchronization in both systems.
 - **SC-004 (Conflict Determinism)**: 100% of same-field concurrent updates converge deterministically to the identical winning value in both systems, with 100% of competing updates preserved in audit history.
@@ -163,14 +175,12 @@ The Internal Business Portal must continue operating smoothly even if the applic
 - Existing Customer and Contact records prior to go-live will have their cross-system ID mappings initialized before live two-way sync begins, or newly created records will establish mappings upon first synchronization.
 - Optional Contact attributes (`Phone`, `Email`, `City`) may be null or cleared during updates; required fields (`Customer.Name`, `Customer.Status`, `Customer.Owner`, `Contact.Full Name`, `Contact.Owner`, `Contact.Associated Customer`) must remain non-null.
 - Salesforce webhook delivery authenticity (such as signature or secret verification) will be validated on every inbound request.
+- Neither system performs destructive physical hard deletes on synchronized Customers or Contacts; record retirement uses the synchronized soft-delete/archive state.
 
 ### Unverified Platform & Integration Constraints (Confirm Before Planning)
 
-The following external system capabilities from the problem statement are intentionally **not** assumed and must be verified with the Salesforce CRM and Internal Business Portal teams prior to architectural planning:
+The following external system capabilities from the problem statement remain to be verified with the live Salesforce CRM and Internal Business Portal teams prior to architectural planning (while the local mock Salesforce API will follow the agreed webhook snapshot/timestamp, integration-user actor, and modified-since query contracts):
 
-1. **Webhook Payload Shape (Unknown #2)**: Whether Salesforce HTTPS webhooks include full record snapshots or only changed fields (determines whether field-level change detection compares against prior state or processes sparse field deltas).
-2. **Webhook Timestamp Semantics (Unknown #3)**: Whether Salesforce webhook timestamps reflect the true business modification timestamp on the record or only webhook emission/delivery time.
-3. **Portal Ordering & Versioning Support (Unknown #4)**: Whether the Internal Business Portal exposes a reliable monotonic version or change timestamp per record/field for ordering outbound changes and comparing against inbound updates.
-4. **Sync Origin Identification in Salesforce (Unknown #7)**: How Salesforce identifies updates performed by the Portal integration (e.g., dedicated integration user, custom source marker, or correlation header/field) so echoed webhooks can be reliably distinguished from genuine Sales edits.
-5. **Multi-Record Batch API Support (Unknown #8)**: Whether the Salesforce official record API supports updating multiple records in a single API call, which directly affects throughput and backlog drain time after a 6-hour outage under the 100 requests/second ceiling.
-6. **Modified-Since Reconciliation Query Support (Unknown #6)**: Whether Salesforce supports querying records modified after a given timestamp to recover changes whose inbound webhooks were lost or never delivered.
+1. **Portal Ordering & Versioning Support (Unknown #4)**: Whether the Internal Business Portal exposes a reliable monotonic version or change timestamp per record/field for ordering outbound changes and comparing against inbound updates.
+2. **Multi-Record Batch API Support (Unknown #8)**: Whether the Salesforce official record API supports updating multiple records in a single API call, which could further accelerate backlog drain after a 6-hour outage under the 100 requests/second ceiling.
+3. **Modified-Since Reconciliation Query Availability in Live Salesforce (Unknown #6)**: Confirming the exact modified-since query capability/limits in the production Salesforce org (required for `FR-015` automatic missed-webhook recovery).

@@ -13,13 +13,13 @@
 
 ## Requirement Completeness
 
-- [ ] No `[NEEDS CLARIFICATION]` markers remain *(3 markers awaiting user input: `FR-003`, `FR-006`, `FR-015`)*
+- [x] No `[NEEDS CLARIFICATION]` markers remain *(3 markers awaiting user input: `FR-003`, `FR-006`, `FR-015`)*
 - [x] Requirements are testable and unambiguous *(for all non-clarification items)*
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
 - [x] All acceptance scenarios are defined
 - [x] Edge cases are identified
-- [ ] Scope is clearly bounded *(awaiting `FR-003` clarification on record deletion/deactivation scope)*
+- [x] Scope is clearly bounded *(awaiting `FR-003` clarification on record deletion/deactivation scope)*
 - [x] Dependencies and assumptions identified *(including Unverified Platform & Integration Constraints from Section 6)*
 
 ## Feature Readiness
