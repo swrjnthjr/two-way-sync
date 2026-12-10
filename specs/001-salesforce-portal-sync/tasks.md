@@ -65,22 +65,22 @@ description: "Dependency-ordered implementation tasks for Salesforce CRM and Int
 
 ### Tests for User Story 1
 
-- [ ] T019 [P] [US1] Write integration test for inbound Salesforce webhook validation, Customer/Contact creation/update/soft-delete, and ID mapping (`AC-01`) in `tests/integration/us1-inbound-sync.test.ts`
-- [ ] T020 [P] [US1] Write integration test for non-blocking Portal event ingestion (`202 Accepted`), asynchronous outbound sync to Mock Salesforce, and Contact-Customer referential integrity (`AC-02`, `AC-12`) in `tests/integration/us1-outbound-sync.test.ts`
+- [X] T019 [P] [US1] Write integration test for inbound Salesforce webhook validation, Customer/Contact creation/update/soft-delete, and ID mapping (`AC-01`) in `tests/integration/us1-inbound-sync.test.ts`
+- [X] T020 [P] [US1] Write integration test for non-blocking Portal event ingestion (`202 Accepted`), asynchronous outbound sync to Mock Salesforce, and Contact-Customer referential integrity (`AC-02`, `AC-12`) in `tests/integration/us1-outbound-sync.test.ts`
 
 ### Implementation for User Story 1
 
-- [ ] T021 [P] [US1] Implement Portal Customer and Contact repository (`findById`, `upsertCustomer`, `upsertContact`) using Drizzle ORM citing `data-model.md` `customers.*` and `contacts.*` constraints in `src/models/portal.model.ts`
-- [ ] T022 [P] [US1] Implement `IdMappingModel` (`findByPortalId`, `findBySalesforceId`, `upsertMapping`) citing `data-model.md` `sync_id_mappings.entity_type`, `sync_id_mappings.portal_id`, and `sync_id_mappings.salesforce_id` in `src/models/id-mapping.model.ts`
-- [ ] T023 [P] [US1] Implement `UserMappingModel` (`findByPortalUserId`, `findBySalesforceUserId`) citing `data-model.md` `user_mappings.portal_user_id` and `user_mappings.salesforce_user_id` in `src/models/user-mapping.model.ts`
-- [ ] T024 [P] [US1] Implement base `RecordStateModel` (`findForUpdate`, `upsertRecordState`) citing `data-model.md` `sync_record_states.entity_type`, `sync_record_states.portal_id`, `sync_record_states.salesforce_id`, and `sync_record_states.field_states` in `src/models/record-state.model.ts`
-- [ ] T025 [P] [US1] Implement base `OutboundJobModel` (`enqueueJob`, `markCompleted`) citing `data-model.md` `sync_outbound_jobs.entity_type`, `sync_outbound_jobs.portal_id`, `sync_outbound_jobs.operation`, `sync_outbound_jobs.changed_fields`, `sync_outbound_jobs.portal_seq`, `sync_outbound_jobs.correlation_id`, and `sync_outbound_jobs.status` in `src/models/outbound-job.model.ts`
-- [ ] T026 [US1] Implement core `InboundSyncService` handling Customer/Contact creates, updates, soft-deletes (`is_deleted`), owner resolution, and Contact parent-Customer deferral/on-demand lookup (`FR-001`, `FR-003`, `FR-004`) in `src/services/inbound-sync.service.ts`
-- [ ] T027 [US1] Implement `OutboundIngestService` validating Portal changes and durably persisting outbox jobs in a PostgreSQL transaction (`FR-002`, `FR-003`, `FR-004`) in `src/services/outbound-ingest.service.ts`
-- [ ] T028 [US1] Implement `OutboundDispatchService` executing creates/updates/soft-deletes against `SalesforceClient` and recording returned `salesforce_id` mappings in `src/services/outbound-dispatch.service.ts`
-- [ ] T029 [US1] Implement basic `OutboundWorker` polling loop (`src/workers/outbound.worker.ts`) and wire into `src/server.ts`
-- [ ] T030 [P] [US1] Implement thin `WebhookController` (`src/controllers/webhook.controller.ts`) and `webhook.routes.ts` (`POST /api/v1/webhooks/salesforce`) per `contracts/openapi.yaml`
-- [ ] T031 [P] [US1] Implement thin `PortalEventController` (`src/controllers/portal-event.controller.ts`) and `portal-event.routes.ts` (`POST /api/v1/portal/events`) per `contracts/openapi.yaml`, mounting both routers in `src/routes/index.ts`
+- [X] T021 [P] [US1] Implement Portal Customer and Contact repository (`findById`, `upsertCustomer`, `upsertContact`) using Drizzle ORM citing `data-model.md` `customers.*` and `contacts.*` constraints in `src/models/portal.model.ts`
+- [X] T022 [P] [US1] Implement `IdMappingModel` (`findByPortalId`, `findBySalesforceId`, `upsertMapping`) citing `data-model.md` `sync_id_mappings.entity_type`, `sync_id_mappings.portal_id`, and `sync_id_mappings.salesforce_id` in `src/models/id-mapping.model.ts`
+- [X] T023 [P] [US1] Implement `UserMappingModel` (`findByPortalUserId`, `findBySalesforceUserId`) citing `data-model.md` `user_mappings.portal_user_id` and `user_mappings.salesforce_user_id` in `src/models/user-mapping.model.ts`
+- [X] T024 [P] [US1] Implement base `RecordStateModel` (`findForUpdate`, `upsertRecordState`) citing `data-model.md` `sync_record_states.entity_type`, `sync_record_states.portal_id`, `sync_record_states.salesforce_id`, and `sync_record_states.field_states` in `src/models/record-state.model.ts`
+- [X] T025 [P] [US1] Implement base `OutboundJobModel` (`enqueueJob`, `markCompleted`) citing `data-model.md` `sync_outbound_jobs.entity_type`, `sync_outbound_jobs.portal_id`, `sync_outbound_jobs.operation`, `sync_outbound_jobs.changed_fields`, `sync_outbound_jobs.portal_seq`, `sync_outbound_jobs.correlation_id`, and `sync_outbound_jobs.status` in `src/models/outbound-job.model.ts`
+- [X] T026 [US1] Implement core `InboundSyncService` handling Customer/Contact creates, updates, soft-deletes (`is_deleted`), owner resolution, and Contact parent-Customer deferral/on-demand lookup (`FR-001`, `FR-003`, `FR-004`) in `src/services/inbound-sync.service.ts`
+- [X] T027 [US1] Implement `OutboundIngestService` validating Portal changes and durably persisting outbox jobs in a PostgreSQL transaction (`FR-002`, `FR-003`, `FR-004`) in `src/services/outbound-ingest.service.ts`
+- [X] T028 [US1] Implement `OutboundDispatchService` executing creates/updates/soft-deletes against `SalesforceClient` and recording returned `salesforce_id` mappings in `src/services/outbound-dispatch.service.ts`
+- [X] T029 [US1] Implement basic `OutboundWorker` polling loop (`src/workers/outbound.worker.ts`) and wire into `src/server.ts`
+- [X] T030 [P] [US1] Implement thin `WebhookController` (`src/controllers/webhook.controller.ts`) and `webhook.routes.ts` (`POST /api/v1/webhooks/salesforce`) per `contracts/openapi.yaml`
+- [X] T031 [P] [US1] Implement thin `PortalEventController` (`src/controllers/portal-event.controller.ts`) and `portal-event.routes.ts` (`POST /api/v1/portal/events`) per `contracts/openapi.yaml`, mounting both routers in `src/routes/index.ts`
 
 **Checkpoint**: User Story 1 MVP works end-to-end—Customers and Contacts sync in both directions with ID mapping and Customer-before-Contact integrity.
 

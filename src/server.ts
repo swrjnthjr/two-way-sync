@@ -1,23 +1,40 @@
 import type { Server } from 'node:http';
 import type { Express } from 'express';
+import { createExpressApp } from './app';
 import { type AppEnv, loadEnv } from './config/env';
 import { createLogger, type Logger } from './config/logger';
+import { PortalEventController } from './controllers/portal-event.controller';
+import { WebhookController } from './controllers/webhook.controller';
 import { createDatabase, type DatabaseHandle } from './db/client';
 import { SalesforceHttpClient } from './integrations/salesforce/salesforce-http.client';
-import { createExpressApp } from './app';
+import { IdMappingModel } from './models/id-mapping.model';
+import { OutboundJobModel } from './models/outbound-job.model';
+import { PortalModel } from './models/portal.model';
+import { RecordStateModel } from './models/record-state.model';
+import { UserMappingModel } from './models/user-mapping.model';
 import { createRootRouter } from './routes/index';
+import { createPortalEventRouter } from './routes/portal-event.routes';
+import { createWebhookRouter } from './routes/webhook.routes';
+import { InboundSyncService } from './services/inbound-sync.service';
+import { OutboundDispatchService } from './services/outbound-dispatch.service';
+import { OutboundIngestService } from './services/outbound-ingest.service';
+import { OutboundWorker } from './workers/outbound.worker';
 
 export interface SyncApplication {
   env: AppEnv;
   logger: Logger;
   dbHandle: DatabaseHandle;
   salesforceClient: SalesforceHttpClient;
+  outboundWorker: OutboundWorker;
   app: Express;
+  startWorkers(): void;
   startHttpServer(port?: number): Promise<{ server: Server; port: number; baseUrl: string }>;
   stop(): Promise<void>;
 }
 
-export function createSyncApplication(envOverrides?: Partial<Record<keyof AppEnv, string>>): SyncApplication {
+export function createSyncApplication(
+  envOverrides?: Partial<Record<keyof AppEnv, string>>,
+): SyncApplication {
   const env = loadEnv(envOverrides);
   const logger = createLogger(env.LOG_LEVEL);
   const dbHandle = createDatabase(env.DATABASE_URL);
@@ -27,7 +44,57 @@ export function createSyncApplication(envOverrides?: Partial<Record<keyof AppEnv
     integrationUserId: env.SALESFORCE_INTEGRATION_USER_ID,
   });
 
-  const rootRouter = createRootRouter();
+  const portalModel = new PortalModel();
+  const idMappingModel = new IdMappingModel();
+  const userMappingModel = new UserMappingModel();
+  const recordStateModel = new RecordStateModel();
+  const outboundJobModel = new OutboundJobModel();
+
+  const inboundSyncService = new InboundSyncService({
+    db: dbHandle.db,
+    logger,
+    portalModel,
+    idMappingModel,
+    userMappingModel,
+    recordStateModel,
+  });
+
+  const outboundIngestService = new OutboundIngestService({
+    db: dbHandle.db,
+    idMappingModel,
+    userMappingModel,
+    recordStateModel,
+    outboundJobModel,
+    maxAttempts: env.OUTBOUND_JOB_MAX_ATTEMPTS,
+  });
+
+  const outboundDispatchService = new OutboundDispatchService({
+    db: dbHandle.db,
+    logger,
+    salesforceClient,
+    idMappingModel,
+    userMappingModel,
+    recordStateModel,
+    outboundJobModel,
+  });
+
+  const outboundWorker = new OutboundWorker({
+    db: dbHandle.db,
+    logger,
+    outboundJobModel,
+    dispatchService: outboundDispatchService,
+    pollIntervalMs: env.OUTBOUND_WORKER_POLL_MS,
+    batchSize: env.OUTBOUND_WORKER_BATCH_SIZE,
+    leaseMs: env.OUTBOUND_JOB_LEASE_MS,
+  });
+
+  const webhookController = new WebhookController(inboundSyncService);
+  const portalEventController = new PortalEventController(outboundIngestService);
+
+  const rootRouter = createRootRouter({
+    webhookRouter: createWebhookRouter(webhookController, env.SALESFORCE_WEBHOOK_SECRET),
+    portalEventRouter: createPortalEventRouter(portalEventController, env.INTERNAL_API_KEY),
+  });
   const app = createExpressApp({ logger, rootRouter });
 
   let httpServer: Server | null = null;
@@ -37,7 +104,11 @@ export function createSyncApplication(envOverrides?: Partial<Record<keyof AppEnv
     logger,
     dbHandle,
     salesforceClient,
+    outboundWorker,
     app,
+    startWorkers() {
+      outboundWorker.start();
+    },
     startHttpServer(port = env.PORT) {
       return new Promise((resolve) => {
         httpServer = app.listen(port, () => {
@@ -52,6 +123,7 @@ export function createSyncApplication(envOverrides?: Partial<Record<keyof AppEnv
       });
     },
     async stop() {
+      await outboundWorker.stop();
       if (httpServer) {
         await new Promise<void>((resolve, reject) => {
           httpServer?.close((err) => (err ? reject(err) : resolve()));
@@ -65,6 +137,7 @@ export function createSyncApplication(envOverrides?: Partial<Record<keyof AppEnv
 
 if (require.main === module) {
   const instance = createSyncApplication();
+  instance.startWorkers();
   void instance.startHttpServer().then(({ baseUrl }) => {
     instance.logger.info('Two-way sync service started', { baseUrl });
   });
